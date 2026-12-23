@@ -174,9 +174,9 @@ export function firstUrl(run: { output?: any }): string | null {
 
 // ---------- download a remote image as a Blob (for ZIPing locally) ----------
 
-// We route CDN URLs through the asset-proxy middleware to avoid CORS rejection
-// on Runflow's image CDN domains. Vite middleware fetches the URL server-side
-// and streams it back same-origin.
+// We route image URLs through api/asset-proxy.mjs to avoid CORS rejection on
+// Runflow's image storage. It fetches the image server-side and returns it
+// same-origin. It serves images from that storage only.
 export async function downloadBlob(url: string): Promise<Blob> {
   const proxied = `${import.meta.env.BASE_URL}api/asset-proxy?url=${encodeURIComponent(url)}`;
   const res = await fetch(proxied);

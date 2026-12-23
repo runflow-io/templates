@@ -207,14 +207,12 @@ async function genLifestyle(
 // white pixels. We do this client-side because runflow/smart-resize uses
 // AI outpainting — perfect for lifestyle scenes (extends the scene) but
 // it invents a fake studio floor when handed the white-backdrop shot.
-async function padToRatioWhite(url: string, ratio: AspectRatio): Promise<Blob> {
+async function padToRatioWhite(source: Blob, ratio: AspectRatio): Promise<Blob> {
   const [wR, hR] = ratio.split(":").map(Number);
   const target = wR / hR;
-  // Fetch through our blob helper first so the canvas isn't tainted by
-  // a cross-origin image load (the runflow CDN doesn't set CORS headers
-  // suitable for direct <img crossOrigin> use).
-  const sourceBlob = await downloadBlob(url);
-  const blobUrl = URL.createObjectURL(sourceBlob);
+  // Draw from the local blob so the canvas isn't tainted by a cross-origin
+  // image load.
+  const blobUrl = URL.createObjectURL(source);
   let img: HTMLImageElement;
   try {
     img = await loadImage(blobUrl);
@@ -344,13 +342,12 @@ export async function runPipeline(input: PipelineInput, onProgress: ProgressFn):
     emit("scenes", "skipped");
 
     // Save the original as the first asset so it shows up in the pack.
-    const originalBlob = await downloadBlob(sourceUrl);
     pushAsset({
       key: "ad_original",
       label: "Original",
       description: "Your input image, untouched. Resized variants follow below.",
       filename: "00_original.jpg",
-      blob: originalBlob,
+      blob: source,
     });
 
     const ratios: AspectRatio[] = uniqueRatios(platforms).filter((r) => r !== "1:1");
@@ -442,8 +439,8 @@ export async function runPipeline(input: PipelineInput, onProgress: ProgressFn):
 
   // 5 — scenes (parallel fan-out of white studio + 3 lifestyle)
   // Track these for the ratios fan-out step.
-  type SceneOutput = { key: string; url: string; label: string; description?: string };
-  const sceneOutputs: SceneOutput[] = [];
+  type SceneResult = { key: string; url: string; label: string; description?: string };
+  const sceneOutputs: (SceneResult & { blob: Blob })[] = [];
 
   const wantsWhite = ops.has("background_replace");
   const wantsLifestyle = ops.has("lifestyle_scenes");
@@ -451,7 +448,7 @@ export async function runPipeline(input: PipelineInput, onProgress: ProgressFn):
   if ((wantsWhite || wantsLifestyle) && cutoutUrl) {
     emit("scenes", "running");
     trackWorkflow("openai/gpt-image-2/edit");
-    const tasks: Promise<SceneOutput>[] = [];
+    const tasks: Promise<SceneResult>[] = [];
 
     if (wantsWhite) {
       tasks.push(
@@ -484,12 +481,12 @@ export async function runPipeline(input: PipelineInput, onProgress: ProgressFn):
     }
 
     const results = await Promise.all(tasks);
-    sceneOutputs.push(...results);
 
     // Download and emit each base scene asset
     let idx = 2; // start filename numbering after cutout
     for (const r of results) {
       const blob = await downloadBlob(r.url);
+      sceneOutputs.push({ ...r, blob });
       const filename = `${String(idx).padStart(2, "0")}_${r.key}.jpg`;
       pushAsset({
         key: r.key,
@@ -528,7 +525,7 @@ export async function runPipeline(input: PipelineInput, onProgress: ProgressFn):
         slot++;
         if (scene.key === "white") {
           resizeTasks.push(
-            padToRatioWhite(scene.url, ratio).then((blob) => ({
+            padToRatioWhite(scene.blob, ratio).then((blob) => ({
               key, label, description, filename, blob,
             }))
           );
@@ -681,7 +678,8 @@ export async function runExtendPipeline(
   }
 
   // ---- Scenes: only generate the ones not already in the pack ----
-  type SceneOutput = { key: string; url: string; label: string; description: string };
+  type SceneResult = { key: string; url: string; label: string; description: string };
+  type SceneOutput = SceneResult & { blob: Blob };
   const sceneOutputs: SceneOutput[] = [];
 
   const wantsWhite = ops.has("background_replace") && !have.has("white");
@@ -690,7 +688,7 @@ export async function runExtendPipeline(
   if (wantsWhite || wantsLifestyle) {
     emit("scenes", "running");
     trackWorkflow("openai/gpt-image-2/edit");
-    const tasks: Promise<SceneOutput>[] = [];
+    const tasks: Promise<SceneResult>[] = [];
 
     if (wantsWhite && cutoutUrl) {
       tasks.push(
@@ -721,8 +719,8 @@ export async function runExtendPipeline(
 
     const results = await Promise.all(tasks);
     for (const r of results) {
-      sceneOutputs.push(r);
       const blob = await downloadBlob(r.url);
+      sceneOutputs.push({ ...r, blob });
       const slot = r.key === "white" ? 2 : 3 + ("abc".indexOf(r.key.split("_")[1] || "a"));
       const filename = `${String(slot).padStart(2, "0")}_${r.key}.jpg`;
       pushAsset({ key: r.key, label: r.label, description: r.description, filename, blob });
@@ -733,16 +731,17 @@ export async function runExtendPipeline(
   }
 
   // ---- Add back EXISTING scenes that need new ratios fanned out from ----
-  // Re-upload them so we get URLs we can pass to smart-resize.
+  // Re-upload them so we get URLs we can pass to smart-resize. The white studio
+  // shot is padded in the browser, so it needs no URL.
   const allScenes: SceneOutput[] = [...sceneOutputs];
   for (const key of ["white", "life_a", "life_b", "life_c"] as const) {
     if (allScenes.find((s) => s.key === key)) continue; // just produced
     if (!have.has(key)) continue;
     const a = have.get(key)!;
     const file = new File([a.blob], a.filename, { type: "image/jpeg" });
-    const url = await uploadAsset(file, file.name, keys.runflow);
+    const url = key === "white" ? "" : await uploadAsset(file, file.name, keys.runflow);
     const original = pack.assets.find((x) => x.key === key)!;
-    allScenes.push({ key, url, label: original.label, description: original.description || "" });
+    allScenes.push({ key, url, label: original.label, description: original.description || "", blob: a.blob });
   }
 
   // ---- Ratios: fan-out missing (scene × ratio) pairs ----
@@ -771,7 +770,7 @@ export async function runExtendPipeline(
         slot++;
         if (scene.key === "white") {
           tasks.push(
-            padToRatioWhite(scene.url, ratio).then((blob) => ({
+            padToRatioWhite(scene.blob, ratio).then((blob) => ({
               key, label, description, filename, blob,
             }))
           );

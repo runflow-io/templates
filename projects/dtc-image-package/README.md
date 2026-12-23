@@ -85,7 +85,7 @@ Open the project in Replit, Cursor, VS Code, or any IDE and modify away. Common 
 | Job state | `useState` in `App.tsx` during a run |
 | Output assets | Blob URLs (`URL.createObjectURL`) for display + JSZip for the bundle |
 | History | IndexedDB (`src/lib/history.ts`) — survives reloads, scoped to the browser |
-| CORS workaround | Vite dev-server proxy in `vite.config.ts` forwards `/api/runflow/*` and `/api/asset-proxy` to Runflow + image CDNs server-side, so the browser never hits CORS. Works the same on Replit. |
+| CORS workaround | Vite dev-server proxy in `vite.config.ts` forwards `/api/runflow/*` to Runflow and `/api/asset-proxy` to Runflow's image storage server-side, so the browser never hits CORS. Works the same on Replit. |
 
 ## Caveats
 
