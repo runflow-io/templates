@@ -47,9 +47,9 @@ test("asset-proxy sends the checked content type without parameters", async (t) 
 });
 
 test("asset-proxy serves an image of exactly the size limit", async (t) => {
-  const r = await call(t, IMAGE_URL, { upstream: image("image/png", new Uint8Array(4_500_000)) });
+  const r = await call(t, IMAGE_URL, { upstream: image("image/png", new Uint8Array(25 * 1024 * 1024)) });
   assert.equal(r.status, 200);
-  assert.equal(r.body.length, 4_500_000);
+  assert.equal(r.body.length, 25 * 1024 * 1024);
 });
 
 const refusedUrls = {
@@ -90,7 +90,7 @@ const upstreamProblems = {
   "a missing content type": () => new Response(new Uint8Array(4)),
   "a redirect": () => new Response("pixels", { status: 302, headers: { location: "https://example.com/", "content-type": "image/png" } }),
   "an upstream error": () => new Response("upstream detail", { status: 403, headers: { "content-type": "image/png" } }),
-  "a too large answer": () => image("image/png", new Uint8Array(4_500_001)),
+  "a too large answer": () => image("image/png", new Uint8Array(25 * 1024 * 1024 + 1)),
   "a failed fetch": () => new Error(`upstream detail ${IMAGE_URL}`),
 };
 

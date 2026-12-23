@@ -13,8 +13,9 @@ const IMAGE_HOSTS = ["8b72080bbbd80302c40de95d14ca24ca.r2.cloudflarestorage.com"
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
 
-// Vercel limits a function answer without streaming to 4.5 MB.
-const MAX_BYTES = 4_500_000;
+// Keeps the memory of the function small. Vercel itself stops an answer without
+// streaming at 4.5 MB.
+const MAX_BYTES = 25 * 1024 * 1024;
 
 // Covers the whole download. Stays below the function's 60s maxDuration.
 const TIMEOUT_MS = 30_000;
