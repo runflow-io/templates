@@ -731,14 +731,15 @@ export async function runExtendPipeline(
   }
 
   // ---- Add back EXISTING scenes that need new ratios fanned out from ----
-  // Re-upload them so we get URLs we can pass to smart-resize.
+  // Re-upload them so we get URLs we can pass to smart-resize. The white studio
+  // shot is padded in the browser, so it needs no URL.
   const allScenes: SceneOutput[] = [...sceneOutputs];
   for (const key of ["white", "life_a", "life_b", "life_c"] as const) {
     if (allScenes.find((s) => s.key === key)) continue; // just produced
     if (!have.has(key)) continue;
     const a = have.get(key)!;
     const file = new File([a.blob], a.filename, { type: "image/jpeg" });
-    const url = await uploadAsset(file, file.name, keys.runflow);
+    const url = key === "white" ? "" : await uploadAsset(file, file.name, keys.runflow);
     const original = pack.assets.find((x) => x.key === key)!;
     allScenes.push({ key, url, label: original.label, description: original.description || "", blob: a.blob });
   }
